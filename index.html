@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>物理光學模擬：干涉與繞射 (優化版)</title>
+    <style>
+        /* 現代化 UI 設計 */
+        :root {
+            --primary-color: #2c3e50;
+            --accent-color: #3498db;
+            --bg-color: #f4f7f6;
+            --card-bg: #ffffff;
+        }
+
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; 
+            background: var(--bg-color); 
+            margin: 0; 
+            padding: 20px; 
+            color: var(--primary-color); 
+            line-height: 1.6;
+        }
+
+        .container { 
+            max-width: 900px; 
+            margin: 0 auto; 
+            background: var(--card-bg); 
+            padding: 30px; 
+            border-radius: 16px; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05); 
+        }
+
+        h2 { 
+            text-align: center; 
+            margin-bottom: 10px; 
+            color: var(--primary-color);
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #666;
+            font-size: 0.9em;
+            margin-bottom: 30px;
+        }
+        
+        /* 控制面板區域 */
+        .controls { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); 
+            gap: 20px; 
+            background: #fafafa; 
+            padding: 25px; 
+            border-radius: 12px; 
+            border: 1px solid #eee;
+            margin-bottom: 25px; 
+        }
+
+        .control-group { 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center;
+        }
+
+        label { 
+            display: flex; 
+            justify-content: space-between; 
+            font-weight: 600; 
+            margin-bottom: 8px; 
+            font-size: 0.95em; 
+        }
+
+        input[type="range"] { 
+            width: 100%; 
+            cursor: pointer; 
+            accent-color: var(--accent-color);
+        }
+
+        .value-display { 
+            color: var(--accent-color); 
+            font-family: 'Consolas', monospace; 
+            font-weight: bold;
+        }
+        
+        /* 模式按鈕 */
+        .mode-selector { 
+            grid-column: 1 / -1; 
+            display: flex; 
+            justify-content: center; 
+            gap: 15px; 
+            margin-bottom: 10px; 
+            flex-wrap: wrap;
+        }
+
+        button { 
+            padding: 10px 20px; 
+            border: 2px solid #eee; 
+            background: #fff; 
+            cursor: pointer; 
+            border-radius: 50px; 
+            font-weight: 600;
+            transition: all 0.2s ease;
+            color: #555;
+        }
+
+        button:hover { background: #f0f0f0; }
+
+        button.active { 
+            background: var(--accent-color); 
+            color: white; 
+            border-color: var(--accent-color); 
+            box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3);
+        }
+
+        /* 畫布區域 */
+        .canvas-wrapper {
+            position: relative;
+            width: 100%;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #000;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+        }
+
+        canvas { 
+            display: block; 
+            width: 100%; 
+        }
+
+        .legend { 
+            margin-top: 15px; 
+            font-size: 0.85em; 
+            color: #888; 
+            text-align: center; 
+            background: #f9f9f9;
+            padding: 10px;
+            border-radius: 6px;
+        }
+
+        /* 禁用狀態樣式 */
+        .disabled-group {
+            opacity: 0.4;
+            pointer-events: none;
+            filter: grayscale(100%);
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>物理光學實驗室</h2>
+    <div class="subtitle">模擬夫朗和斐 (Fraunhofer) 繞射與干涉現象</div>
+
+    <div class="controls">
+        <div class="mode-selector">
+            <button onclick="setMode(1)" id="btn-single" class="active">單狹縫</button>
+            <button onclick="setMode(2)" id="btn-double">雙狹縫</button>
+            <button onclick="setMode(5)" id="btn-multi">光柵 (多狹縫)</button>
+        </div>
+
+        <div class="control-group">
+            <label>波長 &lambda; (nm) <span id="val-lambda" class="value-display">500</span></label>
+            <input type="range" id="lambda" min="380" max="780" value="500" oninput="update()">
+        </div>
+
+        <div class="control-group">
+            <label>狹縫寬度 a (&mu;m) <span id="val-a" class="value-display">10</span></label>
+            <input type="range" id="a" min="2" max="50" step="0.5" value="10" oninput="update()">
+        </div>
+
+        <div class="control-group" id="group-d">
+            <label>狹縫間距 d (&mu;m) <span id="val-d" class="value-display">40</span></label>
+            <input type="range" id="d" min="10" max="200" step="1" value="40" oninput="update()">
+        </div>
+
+        <div class="control-group" id="group-N" style="display:none;">
+            <label>狹縫數 N <span id="val-N" class="value-display">5</span></label>
+            <input type="range" id="N" min="3" max="20" step="1" value="5" oninput="update()">
+        </div>
+        
+        <div class="control-group">
+            <label>屏幕距離 D (m) <span id="val-D" class="value-display">1.0</span></label>
+            <input type="range" id="D" min="0.5" max="5.0" step="0.1" value="1.0" oninput="update()">
+        </div>
+    </div>
+
+    <div class="canvas-wrapper">
+        <canvas id="simCanvas" width="900" height="450"></canvas>
+    </div>
+    <div class="legend">
+        <strong>上圖：</strong>光強度分佈曲線 I(&theta;) &nbsp;|&nbsp; 
+        <strong>下圖：</strong>模擬光屏上的真實條紋
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    let currentN = 1; // 1=單, 2=雙, >2=多
+
+    const PI = Math.PI;
+
+    // 將波長轉換為 RGB 顏色 (物理光譜模擬)
+    function wavelengthToRGB(wavelength) {
+        let r, g, b;
+        let wl = wavelength;
+        
+        if (wl >= 380 && wl < 440) {
+            r = -1 * (wl - 440) / (440 - 380); g = 0; b = 1;
+        } else if (wl >= 440 && wl < 490) {
+            r = 0; g = (wl - 440) / (490 - 440); b = 1;
+        } else if (wl >= 490 && wl < 510) {
+            r = 0; g = 1; b = -1 * (wl - 510) / (510 - 490);
+        } else if (wl >= 510 && wl < 580) {
+            r = (wl - 510) / (580 - 510); g = 1; b = 0;
+        } else if (wl >= 580 && wl < 645) {
+            r = 1; g = -1 * (wl - 645) / (645 - 580); b = 0;
+        } else if (wl >= 645 && wl <= 780) {
+            r = 1; g = 0; b = 0;
+        } else {
+            r = 0; g = 0; b = 0;
+        }
+
+        // 強度衰減 (讓光譜邊緣變暗，更真實)
+        let alpha = 1;
+        if (wl > 700) alpha = 0.3 + 0.7 * (780 - wl) / (780 - 700);
+        else if (wl < 420) alpha = 0.3 + 0.7 * (wl - 380) / (420 - 380);
+
+        return `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)}, ${alpha})`;
+    }
+
+    // 輔助函數：Sinc(x) = sin(x)/x
+    function sinc(x) {
+        if (Math.abs(x) < 1e-6) return 1;
+        return Math.sin(x) / x;
+    }
+
+    // 核心物理計算
+    function calculateIntensity(theta, lambda_nm, a_um, d_um, N) {
+        // 單位換算：全部轉為公尺 (m)
+        // k = 2 * PI / lambda
+        let k = 2 * PI / (lambda_nm * 1e-9); 
+        let a = a_um * 1e-6;
+        let d = d_um * 1e-6;
+        
+        let sinTheta = Math.sin(theta);
+        
+        // 1. 單狹縫繞射因子 (Diffraction Factor)
+        // beta = (k * a * sinTheta) / 2
+        let beta = (k * a * sinTheta) / 2;
+        let diffraction = Math.pow(sinc(beta), 2);
+        
+        // 2. 多狹縫干涉因子 (Interference Factor)
+        // alpha = (k * d * sinTheta) / 2  (這裏的 alpha 是相位差的一半)
+        let interference = 1;
+        if (N > 1) {
+            let alpha = (k * d * sinTheta) / 2;
+            if (Math.abs(Math.sin(alpha)) < 1e-6) {
+                // 當分母趨近 0 時 (L'Hopital's rule)，極限值為 N^2
+                interference = N * N;
+            } else {
+                interference = Math.pow(Math.sin(N * alpha) / Math.sin(alpha), 2);
+            }
+            // 正規化 (Normalize) 讓最大值維持在 1，方便繪圖比較
+            interference = interference / (N * N);
+        }
+
+        return diffraction * interference;
+    }
+
+    function setMode(n) {
+        currentN = n;
+        
+        // UI 更新
+        document.getElementById('btn-single').className = n === 1 ? 'active' : '';
+        document.getElementById('btn-double').className = n === 2 ? 'active' : '';
+        document.getElementById('btn-multi').className = n > 2 ? 'active' : '';
+
+        // 顯示/隱藏/禁用控制項
+        const groupD = document.getElementById('group-d');
+        const groupN = document.getElementById('group-N');
+
+        if (n === 1) {
+            groupD.classList.add('disabled-group');
+            groupN.style.display = 'none';
+        } else {
+            groupD.classList.remove('disabled-group');
+            if (n > 2) {
+                groupN.style.display = 'flex';
+            } else {
+                groupN.style.display = 'none';
+            }
+        }
+        
+        // 智慧預設值 (讓效果最明顯)
+        if(n === 1) { document.getElementById('a').value = 20; }
+        if(n === 2) { document.getElementById('a').value = 10; document.getElementById('d').value = 50; }
+        
+        update();
+    }
+
+    function update() {
+        // 1. 獲取數值
+        let lambda = parseFloat(document.getElementById('lambda').value);
+        let a = parseFloat(document.getElementById('a').value);
+        let d = parseFloat(document.getElementById('d').value);
+        let D = parseFloat(document.getElementById('D').value);
+        let N_val = parseFloat(document.getElementById('N').value);
+        let N = (currentN > 2) ? N_val : currentN;
+
+        // 更新數值顯示
+        document.getElementById('val-lambda').innerText = lambda;
+        document.getElementById('val-a').innerText = a;
+        document.getElementById('val-d').innerText = d;
+        document.getElementById('val-D').innerText = D.toFixed(1);
+        document.getElementById('val-N').innerText = N;
+
+        // 2. 清除畫布
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 3. 設定參數
+        let width = canvas.width;
+        let height = canvas.height;
+        
+        // 版面配置
+        let graphHeight = height * 0.55;  // 強度圖佔 55%
+        let graphBaseY = graphHeight;     // 圖表基線
+        let stripTopY = height * 0.65;    // 光屏開始位置
+        let stripHeight = height * 0.35;  // 光屏高度
+        
+        // 視角範圍 (Field of View)
+        // 假設屏幕寬度約為 15cm (0.15m)，根據距離 D 反推角度
+        // 這確保了不管 D 怎麼變，我們看到的「實際範圍」是合理的
+        let screenPhysicalWidth = 0.2; // 20公分寬的感測器
+        
+        let colorStr = wavelengthToRGB(lambda);
+        
+        ctx.strokeStyle = colorStr;
+        ctx.fillStyle = colorStr;
+        ctx.lineWidth = 2;
+
+        // 4. 繪製強度曲線 (I-theta)
+        ctx.beginPath();
+        
+        // 優化：預先計算常數，避免在迴圈中重複計算
+        // x 每移動 1px 對應的真實距離
+        let metersPerPixel = screenPhysicalWidth / width; 
+
+        for (let x = 0; x < width; x++) {
+            // 計算物理位置 y (m)
+            let screenY = (x - width / 2) * metersPerPixel;
+            
+            // 計算角度 theta
+            let theta = Math.atan(screenY / D);
+
+            let intensity = calculateIntensity(theta, lambda, a, d, N);
+            
+            // 繪圖 Y 座標
+            let plotY = graphBaseY - (intensity * (graphHeight * 0.9)); // 留點邊距
+
+            if (x === 0) ctx.moveTo(x, plotY);
+            else ctx.lineTo(x, plotY);
+            
+            // 繪製下方光屏條紋 (逐像素繪製以獲得精細梯度)
+            // 使用非線性亮度映射 (Gamma Correction) 讓暗紋更明顯一點，模擬人眼
+            // 但為了物理準確，這裡保持線性，但在視覺上加強一點對比
+            if (intensity > 0.001) {
+                // 模擬光屏渲染
+                // 這裡我們直接用fillRect畫一條垂直線，因為canvas很有效率
+                // 透明度 = 強度
+                
+                // 技巧：為了讓光看起來像「發光」，我們在亮的地方疊加顏色
+                let alpha = intensity; 
+                ctx.fillStyle = colorStr.replace(/, [\d\.]+\)$/, `, ${alpha})`);
+                ctx.fillRect(x, stripTopY, 1, stripHeight);
+            }
+        }
+        
+        // 完成曲線描邊
+        ctx.stroke();
+
+        // 填充曲線下方 (讓圖表更好看)
+        ctx.lineTo(width, graphBaseY);
+        ctx.lineTo(0, graphBaseY);
+        ctx.fillStyle = colorStr.replace(/, [\d\.]+\)$/, `, 0.2)`); // 20% 透明度
+        ctx.fill();
+
+        // 繪製分隔線
+        ctx.strokeStyle = "#444";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, graphBaseY);
+        ctx.lineTo(width, graphBaseY);
+        ctx.stroke();
+    }
+
+    // 初始化
+    setMode(2); 
+    
+    // 視窗大小改變時重繪 (可選)
+    // window.addEventListener('resize', update);
+</script>
+
+</body>
+</html>
